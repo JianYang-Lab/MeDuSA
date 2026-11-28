@@ -2,17 +2,81 @@
 % Please edit documentation in R/MANOVA_Pro.R
 \name{MANOVA_Pro}
 \alias{MANOVA_Pro}
-\title{MANOVA_Pro: Combines multiple analysis of variance (MANOVA) with polynomial regression to detect differences in cell-state abundance among groups.}
+\title{MANOVA-PRo: Group Comparison of Cell-State Abundance with Calibrated Permutations}
 \usage{
-MANOVA_Pro(MeDuSA_obj, degree = NULL, condition = NULL)
+MANOVA_Pro(
+  MeDuSA_obj,
+  degree = 3,
+  condition = NULL,
+  n_perm = 0L,
+  perm_method = c("sample", "gene"),
+  blocks = NULL,
+  include_intercept = FALSE,
+  ncpu = 1L,
+  seed = 42L
+)
 }
 \arguments{
-\item{MeDuSA_obj}{The MeDuSA object.}
+\item{MeDuSA_obj}{A \code{\linkS4class{MeDuSA_Object}} returned by
+\code{\link{MeDuSA}}.}
 
-\item{degree}{A numeric variable used to specify the polynomial degrees.}
+\item{degree}{Integer polynomial degree (1D) or number of centered
+manifold basis modes (default 3). When a kernel eigenspace has tied
+eigenvalues, the full tied eigenspace is retained so inference is invariant
+to state ordering.}
 
-\item{condition}{A character vector containing the biological condition for each bulk sample.}
+\item{condition}{Factor or character vector of group labels matching the
+columns of \code{MeDuSA_obj@Estimation$cell_state_abundance}. If named,
+names must be unique and non-missing, and labels are aligned strictly by
+sample names.}
+
+\item{n_perm}{Non-negative integer number of permutations (default 0 returns
+parametric MANOVA only; set \code{n_perm = 1000} for calibrated inference).}
+
+\item{perm_method}{Permutation null to evaluate when \code{n_perm > 0}:
+\itemize{
+  \item \code{"sample"} (default): finite-sample group-label permutation
+    across bulk samples (optionally stratified within \code{blocks}),
+    providing exact Type-I error control under exchangeability of samples
+    within blocks.
+  \item \code{"gene"}: reference-to-bulk gene-matching permutation test
+    (Song et al. 2023) evaluating the exact same deconvolution operator on
+    the identity and every row-permuted bulk matrix (with Freedman-Lane
+    OLS covariate residualization when \code{ncol(covariates) > 1}). This
+    evaluates a gene-exchangeability null (unequal gene weights are not
+    re-equalized by raw gene shuffling); for group-difference inference,
+    prefer \code{perm_method = "sample"}.
+}}
+
+\item{blocks}{Optional stratification/blocking factor (same length or unique
+sample names matching \code{condition}) restricting sample-label
+permutations within blocks (e.g., donors or batches) for
+\code{perm_method = "sample"}.}
+
+\item{include_intercept}{Logical; whether to include the regression intercept
+in MANOVA (default FALSE).}
+
+\item{ncpu}{Number of CPU cores for parallel gene permutations (default 1).}
+
+\item{seed}{Random seed for reproducible permutations (uses an independent
+local permutation-index generator; \code{perm_method = "sample"} never mutates
+caller RNG state or Box-Muller cache).}
+}
+\value{
+A named numeric vector containing parametric MANOVA statistics
+  (\code{Df}, \code{Pillai}, \code{approx F}, \code{num Df}, \code{den Df},
+  \code{Pr(>F)}), plus \code{Obs_F_used}, \code{Perm_Pval},
+  \code{Null_F_median}, \code{Exceed_Count}, \code{N_Perm_Req},
+  \code{N_Perm_Valid}, and \code{N_Perm_Failed} when \code{n_perm > 0}.
 }
 \description{
-MANOVA_Pro: Combines multiple analysis of variance (MANOVA) with polynomial regression to detect differences in cell-state abundance among groups.
+Combines multivariate analysis of variance (MANOVA) with orthogonal polynomial
+(1D) or centered kernel-eigenfunction (multi-D) regression to test whether
+cell-state abundance distributions differ across biological conditions.
+}
+\details{
+Note that by default (\code{include_intercept = FALSE}), tests compare the
+shape/trajectory distribution across cell states rather than overall total
+abundance; set \code{include_intercept = TRUE} to include overall level shifts
+for non-fractional abundance estimates.
 }

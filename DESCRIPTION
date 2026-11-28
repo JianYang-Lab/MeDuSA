@@ -1,27 +1,43 @@
 Package: MeDuSA
 Type: Package
-Title: Mixed model-based deconvolution of cell-state abundance 
-Version: 1.00
+Title: Mixed Model-Based Deconvolution of Cell-State Abundance
+Version: 2.0.0
 Author: Liyang Song <songliyang@westlake.edu.cn>
 Maintainer: Liyang Song <songliyang@westlake.edu.cn>
-Description: MeDuSA is a fine-resolution cellular deconvolution method that aimes to estimate cell-state abundance along a predefined cell trajectory in a given bulk RNA-seq data.
+Description: MeDuSA is a fine-resolution cellular deconvolution method that
+    leverages single-cell RNA-seq data as a reference to estimate cell-state
+    abundances along one-dimensional pseudotime trajectories or branching
+    cell-state manifolds in bulk RNA-seq data. Version 2.0 introduces an error-contrast Spectral 1D Profiled
+    REML engine, adaptive low-rank Chebyshev-Woodbury CAR acceleration,
+    variance-mean gene weighting, two-component Gaussian Process BLUP/MAP+
+    deconvolution, Seurat v3-v6 and backed-matrix compatibility,
+    permutation-calibrated MANOVA-PRo testing, and finite-sample spectral RLRT
+    variance-explained diagnostics.
 License: GPL (>= 3)
 Encoding: UTF-8
-LazyData: true
-Depends: 
+Depends:
+    R (>= 3.6.0),
+    stats
+Imports:
     Rcpp (>= 1.0.3),
-    foreach,
+    Matrix,
+    SeuratObject,
     Seurat,
-    doSNOW,
     mgcv,
-    RcppEigen,
+    splines,
+    nnls,
     parallel,
-    stats,
-    R (>= 3.5.0)
-Imports: Rcpp (>= 1.0.3),RcppEigen,foreach,Seurat,mgcv,parallel,stats,doSNOW
-LinkingTo: Rcpp,RcppEigen
-RoxygenNote: 7.2.1
-Suggests: 
-    knitr,
-    rmarkdown
-VignetteBuilder: knitr
+    utils,
+    methods
+LinkingTo:
+    Rcpp,
+    RcppEigen
+Suggests:
+    testthat (>= 3.0.0),
+    tradeSeq
+Enhances:
+    BPCells,
+    DelayedArray
+Additional_repositories: https://bnprks.r-universe.dev
+Config/testthat/edition: 3
+RoxygenNote: 7.2.3

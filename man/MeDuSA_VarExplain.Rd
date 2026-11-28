@@ -2,24 +2,60 @@
 % Please edit documentation in R/MeDuSA_VarExplain.R
 \name{MeDuSA_VarExplain}
 \alias{MeDuSA_VarExplain}
-\title{MeDuSA_VarExplain: the function to estimate explained variances of bulk RNA-seq data by the reference scRNA-seq data.}
+\title{Estimate Standardized Reference Variance Explained (PVE) & Finite-Sample RLRT}
 \usage{
-MeDuSA_VarExplain(MeDuSA_obj, maxiter = 1000, ncpu = 4)
+MeDuSA_VarExplain(
+  MeDuSA_obj,
+  maxiter = 1000,
+  ncpu = 1,
+  test = c("rlrt", "lrt", "wald"),
+  n_rlrt_sim = 2000L,
+  seed = 42L
+)
 }
 \arguments{
-\item{MeDuSA_obj}{The MeDuSA object.}
+\item{MeDuSA_obj}{A \code{\linkS4class{MeDuSA_Object}} returned by
+\code{\link{MeDuSA}}.}
 
-\item{maxiter}{The iteration number of REML. Default by 1e+4.}
+\item{maxiter}{Legacy parameter retained for API compatibility.}
 
-\item{ncpu}{The number of cpu cores to be used.}
+\item{ncpu}{Legacy parameter retained for API compatibility.}
+
+\item{test}{Primary p-value reported in \code{Pval_VarExplain}:
+\code{"rlrt"} (default; finite-sample Crainiceanu-Ruppert RLRT, requires
+\code{n_rlrt_sim > 0}),
+\code{"lrt"} (uses \code{"rlrt"} if \code{n_rlrt_sim > 0}, or asymptotic
+\eqn{0.5\chi_0^2 + 0.5\chi_1^2} if \code{n_rlrt_sim == 0}), or
+\code{"wald"} (approximate scale-invariant 2x2 Fisher-information Wald).}
+
+\item{n_rlrt_sim}{Non-negative integer number of Monte Carlo null draws from
+the residual-contrast spectrum for finite-sample RLRT calibration (default
+2000; shared across all bulk samples in C++).}
+
+\item{seed}{Random seed for finite-sample RLRT simulation (default 42).}
 }
 \value{
-\code{MeDuSA} returns: \itemize{
-\item\code{MeDuSA_Object@VarianceExplain$VarExplain}: A numeric vector of the explained variances of bulk RNA-seq data by the reference scRNA-seq data.
-\item\code{MeDuSA_Object@VarianceExplain$Chi_VarExplain}: A numeric vector of the corresponding squared-chi-value of the explained variances.
-\item\code{MeDuSA_Object@VarianceExplain$Pval_VarExplain}: A numeric vector of the corresponding p-value of the explained variances.
-}
+The input \code{MeDuSA_obj} with updated \code{@VarianceExplain}
+  containing \code{VarExplain} (standardized reference PVE),
+  \code{LRT_VarExplain}, \code{Pval_RLRT} (finite-sample RLRT, or \code{NA}
+  when \code{n_rlrt_sim == 0}), \code{Pval_LRT} (equal to \code{Pval_RLRT}
+  when \code{n_rlrt_sim > 0} and \code{Pval_LRT_asymp} otherwise),
+  \code{Pval_LRT_asymp}, \code{Wald_VarExplain}, \code{Pval_Wald_approx},
+  \code{Wald_Identifiable}, \code{Chi_VarExplain}, and \code{Pval_VarExplain}.
 }
 \description{
-MeDuSA_VarExplain: the function to estimate explained variances of bulk RNA-seq data by the reference scRNA-seq data.
+Fits the standardized, unweighted, independent-cell working mixed model
+(\eqn{A = Z_{\mathrm{std}} Z_{\mathrm{std}}^\top / c}) to estimate the
+marginal average-diagonal variance fraction (PVE) explained by focal
+single-cell profiles across signature genes, and tests \eqn{H_0: \sigma_g^2 = 0}
+via finite-sample Crainiceanu-Ruppert spectral RLRT simulation (plus
+asymptotic LRT mixture and approximate 2x2 Fisher-information Wald statistics).
+}
+\details{
+Note that this diagnostic follows MeDuSA v1.0's standardized independent-cell
+working model and does not incorporate downstream gene weights, CAR, density
+balancing, or GP priors. Finite-sample RLRT calibration holds conditional on
+fixed marker genes under the Gaussian null contrast model; when markers are
+selected using the same bulk expression matrix, p-values reflect
+post-selection inference.
 }

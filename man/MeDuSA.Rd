@@ -2,7 +2,7 @@
 % Please edit documentation in R/MeDuSA.R
 \name{MeDuSA}
 \alias{MeDuSA}
-\title{MeDuSA: mixed model-based deconvolution of cell-state abundance.}
+\title{MeDuSA: Mixed Model-Based Deconvolution of Cell-State Abundance}
 \usage{
 MeDuSA(
   bulk,
@@ -10,84 +10,184 @@ MeDuSA(
   select.ct = NULL,
   resolution = 50,
   fixCov = NULL,
-  adj = TRUE,
+  adj = FALSE,
   markerGene = NULL,
   nbins = 10,
   knots = 10,
   method = "wilcox",
   family = "gaussian",
   geneNumber = 200,
+  model = c("gp_map", "gp_blup", "lmm_gls"),
+  kernel = c("exp", "matern32", "rbf", "diffusion"),
+  deshrink = FALSE,
+  ell_grid = c(0.06, 0.12, 0.22, 0.4),
+  alpha_het_grid = c(0, 0.05, 0.25, 1, 4),
+  geneWeight = c("sqrt", "none", "mean", "sd"),
+  densityBalance = c("none", "sqrt", "inverse"),
   CAR = FALSE,
-  phi = c(0.2, 0.4, 0.6, 0.9),
+  phi = c(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9),
   ncpu = 1,
-  start = c(1e-05, 0.01),
+  start = c(0.001, 0.001),
   maxiter = 10000,
-  smooth = TRUE,
-  smoothMethod = "loess",
+  smooth = NULL,
+  smoothMethod = c("loess", "neighbor", "kernel"),
   span = 0.35,
   neighbor = 5,
-  fractional = FALSE
+  fractional = FALSE,
+  normMethod = c("truncate", "shift_neg", "orig"),
+  zeroPolicy = c("na", "uniform", "zero"),
+  car_bw = 1,
+  car_zero_diag = FALSE,
+  coords = NULL,
+  stateCol = NULL,
+  distMatrix = NULL,
+  distMetric = c("euclidean", "geodesic"),
+  assay = NULL,
+  layer = "counts",
+  verbose = TRUE
 )
 }
 \arguments{
-\item{bulk}{A matrix of bulk RNA-seq data. Each row corresponds to a specific gene and each column corresponds to a particular sample.}
+\item{bulk}{A numeric matrix (or data.frame) of bulk RNA-seq expression
+(genes x samples). Works for both single-sample and multi-sample cohorts.}
 
-\item{sce}{A \code{seurat} object of the  reference scRNA-seq data (see \code{\link{seurat}}). Meta-data of the seurat object (sce@meta.data) need include two columns named as cell_type and cell_trajectory.}
+\item{sce}{A \code{Seurat} object (v3, v4, v5, or v6) containing reference
+scRNA-seq data. \code{sce@meta.data} must
+include \code{cell_type}, and \code{cell_trajectory} (for 1D mode) unless
+\code{coords} or \code{stateCol} is supplied.}
 
-\item{select.ct}{A character variable of the target cell type.}
+\item{select.ct}{Character scalar specifying the focal cell type in
+\code{sce$cell_type}.}
 
-\item{resolution}{A numeric variable to determine the number of cell bins along the cell trajectory (i.e., the resolution of the deconvolution analysis). The default value is 50.}
+\item{resolution}{Integer number of cell-state bins / metacells (default 50).}
 
-\item{fixCov}{A matrix (vector) of fixed covariates in the model (i.e., covariates for estimating cell-state abundance). The default value is NULL.}
+\item{fixCov}{Optional matrix (genes x covariates) of fixed-effect covariates
+(e.g., mean profiles of other cell types). Default NULL.}
 
-\item{adj}{A Boolean variable to determine whether to include covariates when predicting the cell-state abundance.}
+\item{adj}{Logical; if TRUE, includes other cell types in \code{sce} (or
+user-supplied \code{fixCov}) as fixed-effect covariates. Default FALSE.}
 
-\item{markerGene}{A character vector of marker genes over the cell-state trajectory. The default value is NULL. With default, \code{MeDuSA} selects  genes using the gam-wald or wilcox test.}
+\item{markerGene}{Optional character vector of signature genes. If NULL,
+selected automatically via \code{\link{MeDuSA_marker}}.}
 
-\item{nbins}{A numeric variable to determine the number of bins along the cell trajectory, which is used to ensure the selected genes were uniformly scattered along the given trajectory. The default value is 10.}
+\item{nbins}{Number of bins used during marker gene selection (default 10).}
 
-\item{knots}{A numeric variable to specify the number of knots. The default value is 10.}
+\item{knots}{Number of spline knots for GAM/spline/tradeSeq marker selection (default 10).}
 
-\item{method}{A character variable to specify the method used in selecting marker genes (wilcox or gam).Default by wilcox.}
+\item{method}{Marker selection method: \code{"wilcox"}, \code{"gam"},
+\code{"spline"}, or \code{"tradeSeq"} (default \code{"wilcox"}).}
 
-\item{family}{A character variable to specify the distribution of gam See \code{\link{family.mgcv}} for a full list of what is available.}
+\item{family}{Distribution family for GAM/tradeSeq (default \code{"gaussian"}).}
 
-\item{geneNumber}{A numeric variable to determine the number of signature genes. The default value is 200.}
+\item{geneNumber}{Target number of marker genes (default 200).}
 
-\item{CAR}{A Boolean variable to determine whether to model abundance correlations among cells.}
+\item{model}{Deconvolution model:
+\itemize{
+  \item \code{"gp_map"} (default): Gaussian-REML-calibrated non-negative
+    constrained Henderson mode (GP-MAP+) separating smooth state abundance
+    (\eqn{E w}, \eqn{w \sim \mathcal{GP}(0, K_\ell)}, \eqn{w \ge 0}) from
+    within-state individual-cell heterogeneity (\eqn{Z_\perp u_\perp}),
+    solved via augmented NNLS with automatic REML selection of lengthscale
+    \eqn{\ell} and heterogeneity ratio.
+  \item \code{"gp_blup"}: Unconstrained linear Two-Component Gaussian Process
+    BLUP using the same REML-calibrated effective prior \eqn{K_{\mathrm{eff}}}.
+  \item \code{"lmm_gls"}: Error-Contrast Spectral 1D REML + FWL-GLS
+    (marginal state coefficients with optional adaptive Woodbury CAR and
+    working variance-mean gene weighting).
+}}
 
-\item{phi}{A numeric vector for searching the optimal cell correlations. The default value is c(0.2,0.4,0.6,0.9)}
+\item{kernel}{Kernel function for \code{gp_blup}/\code{gp_map}:
+\code{"exp"} (default), \code{"matern32"}, \code{"rbf"}, or
+\code{"diffusion"} (guaranteed PSD graph diffusion kernel for general graphs).}
 
-\item{ncpu}{The number of cpu cores to be used.}
+\item{deshrink}{Logical; for \code{model = "gp_blup"}, divide posterior mean
+by positive row sums of the posterior gain matrix (weak/non-positive gains
+return NA rather than amplifying numerical noise). Default FALSE.}
 
-\item{start}{A numeric vector for the initial value of the REML. Default by c(1e-5,1e-2).}
+\item{ell_grid}{Numeric vector of candidate lengthscales (on [0,1]-normalized
+state distances) for REML selection in \code{gp_blup}/\code{gp_map}.}
 
-\item{maxiter}{The iteration number of REML. Default by 1e+4.}
+\item{alpha_het_grid}{Numeric vector of non-negative candidate within-state
+heterogeneity ratios (includes 0.0 for pure-signal boundary).}
 
-\item{smooth}{A Boolean variable to determine whether to smooth the predicted cell-state abundance or not. The default value is TRUE.}
+\item{geneWeight}{Linearity-preserving working gene heteroscedasticity weight:
+\code{"sqrt"} (default; \eqn{\omega_g = (\bar{z}_g + c_0)^{-1/2}}),
+\code{"none"} (unweighted), \code{"mean"}, or \code{"sd"}.}
 
-\item{smoothMethod}{A character variable to determine the smoothing method. The default method is \code{\link{loess}}.}
+\item{densityBalance}{Optional per-cell inverse-density balancing on covariance
+scale: \code{"none"} (default), \code{"sqrt"}, or \code{"inverse"}.}
 
-\item{span}{A numeric variable to control the degree of smoothing \code{\link{loess}}.}
+\item{CAR}{Logical; for \code{model = "lmm_gls"}, enable adaptive low-rank
+Chebyshev-Woodbury CAR random-effect covariance. Default FALSE.}
 
-\item{neighbor}{A numeric variable to determine the number of neighboring cells used in smoothing (do not used when the smooth method is loess).}
+\item{phi}{Numeric vector of candidate CAR correlation strengths in [0, 1).}
 
-\item{fractional}{A Boolean variable to determine whether to normalize the estimated cell-state abundance to the fractional abundance (0-1).Default by FALSE.}
+\item{ncpu}{Integer number of CPU cores (used for parallel marker selection).}
+
+\item{start}{Legacy REML initial values (kept for API compatibility).}
+
+\item{maxiter}{Legacy max iterations (kept for API compatibility).}
+
+\item{smooth}{Logical; smooth estimated abundances post-hoc. Default TRUE for
+\code{"lmm_gls"} and FALSE for \code{"gp_blup"}/\code{"gp_map"} when NULL.}
+
+\item{smoothMethod}{Smoothing method: \code{"loess"} (1D), \code{"neighbor"},
+or \code{"kernel"} (works for 1D and multi-D). Default \code{"loess"}.}
+
+\item{span}{LOESS span or kernel bandwidth factor (default 0.35).}
+
+\item{neighbor}{Number of nearest states for \code{smoothMethod = "neighbor"}
+(default 5).}
+
+\item{fractional}{Logical; normalize estimated abundances to non-negative
+fractions summing to 1 (default FALSE).}
+
+\item{normMethod}{Fractional normalization method when \code{fractional = TRUE}:
+\code{"truncate"} (default; \code{pmax(x, 0)} then normalize),
+\code{"shift_neg"} (shift upward only if \code{min(x) < 0}), or
+\code{"orig"} (legacy v1.0 behavior \code{x + abs(min(x))}).}
+
+\item{zeroPolicy}{Policy when \code{fractional = TRUE} encounters an all-zero
+(zero-signal) or strictly negative column under \code{"truncate"}:
+\code{"na"} (default; relative composition is undefined), \code{"uniform"},
+or \code{"zero"}.}
+
+\item{car_bw}{Bandwidth for the CAR Gaussian kernel on [0,1]-scaled trajectory
+(default 1.0 for v1.0 compatibility).}
+
+\item{car_zero_diag}{Logical; zero out diagonal of CAR adjacency matrix \eqn{W}
+(default FALSE for v1.0 compatibility; TRUE uses exact zero-diagonal degree).}
+
+\item{coords}{Optional numeric matrix (cells x d) of multi-dimensional coordinates
+or manifold embeddings (e.g., UMAP, diffusion map) for multi-dimensional
+or branching deconvolution.}
+
+\item{stateCol}{Optional column name in \code{sce@meta.data} specifying
+pre-defined cell states / spots / clusters (works with or without
+\code{coords} or \code{cell_trajectory}).}
+
+\item{distMatrix}{Optional symmetric non-negative M x M distance matrix
+between states (row/colnames matching state names).}
+
+\item{distMetric}{Distance metric when \code{coords} is supplied without
+\code{distMatrix}: \code{"euclidean"} (default) or \code{"geodesic"}
+(kNN graph shortest-path distance for branching trajectories).}
+
+\item{assay}{Assay name in \code{sce} (default NULL uses default assay).}
+
+\item{layer}{Expression layer/slot to extract (default \code{"counts"}).}
+
+\item{verbose}{Logical; print progress messages (default TRUE).}
 }
 \value{
-\code{MeDuSA} returns: \itemize{
-\item\code{MeDuSA_Object}: The MeDuSA object.
-\item\code{MeDuSA_Object@Estimation$cell_state_abundance}: A matrix of cell-state abundance. Each row corresponds to a cell-state bin and each column corresponds to a bulk sample.
-\item\code{MeDuSA_Object@Estimation$markerGene}: A character vector of the used marker genes.
-\item\code{MeDuSA_Object@Estimation$TimeBin}: A numeric vector of the median pseudo-time for each cell-state bin.
-}
+A \code{\linkS4class{MeDuSA_Object}} containing estimated abundances,
+  raw estimates and plug-in SEs (\code{raw_abundance}, \code{raw_se}),
+  appropriately aligned \code{cell_state_se} (\code{NA} when nonlinear
+  post-processing invalidates Gaussian plug-in SEs), state coordinates,
+  marker genes, and full model provenance in \code{@Estimation$ModelInfo}.
 }
 \description{
-\code{MeDuSA} is a cellular deconvolution method that leverages scRNA-seq data as a reference to estimate cell-state abundance in bulk RNA-seq data.
-}
-\examples{
-see: https://github.com/LeonSong1995/MeDuSA
-}
-\author{
-Liyang Song <songliyang@westlake.edu.cn>
+Estimates fine-resolution cell-state abundances in bulk RNA-seq data using a
+reference scRNA-seq dataset. Supports one-dimensional pseudotime
+trajectories and branching or multi-dimensional single-cell manifolds.
 }
