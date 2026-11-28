@@ -1,5 +1,8 @@
 # MeDuSA: mixed model-based deconvolution of cell-state abundances along a one-dimensional trajectory
 
+> [!NOTE]
+> **This is the MeDuSA 1.x maintenance branch** (original *Nature Computational Science* 2023 release). It is preserved for reproducing existing analyses (`devtools::install_github("JianYang-Lab/MeDuSA@1.x", build_vignettes = FALSE)`). Active development and MeDuSA 2.0 continue on the [`master` branch](https://github.com/JianYang-Lab/MeDuSA) ([MeDuSA 2.0 documentation](https://jianyang-lab.github.io/MeDuSA/)).
+
 ## Overview
 ![Image text](https://github.com/LeonSong1995/MeDuSA/blob/master/docs/Overview2.jpg)
 
