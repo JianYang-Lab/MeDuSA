@@ -19,15 +19,15 @@ disable_anchors: true
 ### Benchmark (Single-Cell Pseudotime)
 ![MeDuSA v2.0 Benchmark](Benchmark_v2.png)
 
-Head-to-head benchmark (50-bin trajectories) comparing **MeDuSA v2.0** (`model = "gp_map"`) against MeDuSA v1.0, InstaPrism, CIBERSORT (ν-SVR), and MuSiC:
+<sub>Head-to-head benchmark (50-bin trajectories) comparing **MeDuSA v2.0** (`model = "gp_map"`) against MeDuSA v1.0, InstaPrism, CIBERSORT (ν-SVR), and MuSiC:</sub>
 
-- **a**: 4 real paired bulk + scRNA-seq datasets
-- **b**: 2 multi-donor leave-one-donor-out CV datasets
-- **c**: 4 cross-platform 10x Chromium ↔ Smart-seq2 transfers
-- **d**: 17 CytoTRACE trajectories (50/50 held-out cells; clean and noisy σ = 0.35)
-- **e**: Mean accuracy vs. total single-core runtime across all 42 tasks
+- <sub>**a**: 4 real paired bulk + scRNA-seq datasets</sub>
+- <sub>**b**: 2 multi-donor leave-one-donor-out CV datasets</sub>
+- <sub>**c**: 4 cross-platform 10x Chromium ↔ Smart-seq2 transfers</sub>
+- <sub>**d**: 17 CytoTRACE trajectories (50/50 held-out cells; clean and noisy σ = 0.35)</sub>
+- <sub>**e**: Mean accuracy vs. total single-core runtime across all 42 tasks</sub>
 
-Error bars in **a–c** show 95% cluster bootstrap CIs (B = 2,000). See the [Benchmark Tutorial](documentation/06_Benchmark.html) for full results.
+<sub>Error bars in **a–c** show 95% cluster bootstrap CIs (B = 2,000). See the [Benchmark Tutorial](documentation/06_Benchmark.html) for full results.</sub>
 
 ### Installation
 * [Installation Guide](documentation/02_installation.html)
