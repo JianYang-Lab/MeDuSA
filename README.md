@@ -18,7 +18,7 @@
 ## Benchmark (Single-Cell Pseudotime)
 ![MeDuSA v2.0 Benchmark](docs/Benchmark_v2.png)
 
-*Head-to-head single-cell pseudotime deconvolution benchmark (50-bin trajectories) comparing **MeDuSA v2.0** (`model = "gp_map"`) against MeDuSA v1.0, InstaPrism (fast BayesPrism), CIBERSORT ($\nu$-SVR), and MuSiC across (**a**) 4 real paired bulk + scRNA-seq datasets, (**b**) 2 multi-donor real bulk leave-one-donor-out CV datasets, (**c**) 4 cross-platform 10x Chromium $\leftrightarrow$ Smart-seq2 transfers, (**d**) 17 CytoTRACE trajectories (50/50 held-out reference cells, clean and noisy $\sigma = 0.35$), and (**e**) mean accuracy versus total single-core runtime across all 42 paired/transfer/simulation tasks (Suites 1, 3, 4, and 5). Error bars in **a–c** denote 95% cluster bootstrap confidence intervals ($B = 2{,}000$; see [Benchmark Datasets](#benchmark-datasets) below and the [Benchmark Tutorial](https://jianyang-lab.github.io/MeDuSA/documentation/06_Benchmark.html)).*
+*Head-to-head single-cell pseudotime deconvolution benchmark (50-bin trajectories) comparing **MeDuSA v2.0** (`model = "gp_map"`) against MeDuSA v1.0, InstaPrism (fast BayesPrism), CIBERSORT (ν-SVR), and MuSiC across (**a**) 4 real paired bulk + scRNA-seq datasets, (**b**) 2 multi-donor real bulk leave-one-donor-out CV datasets, (**c**) 4 cross-platform 10x Chromium ↔ Smart-seq2 transfers, (**d**) 17 CytoTRACE trajectories (50/50 held-out reference cells, clean and noisy σ = 0.35), and (**e**) mean accuracy versus total single-core runtime across all 42 paired/transfer/simulation tasks (Suites 1, 3, 4, and 5). Error bars in **a–c** denote 95% cluster bootstrap confidence intervals (B = 2,000; see [Benchmark Datasets](#benchmark-datasets) below and the [Benchmark Tutorial](https://jianyang-lab.github.io/MeDuSA/documentation/06_Benchmark.html)).*
 
 ## Installation
 
@@ -136,5 +136,5 @@ Please open an issue on GitHub or contact Liyang Song (`songliyang@westlake.edu.
 | Intestine | `10x → Smart-seq2`, `Smart-seq2 → 10x` | `GSE92332_Intestine` (10x), `Whole_intestine_smartseq2` | CytoTRACE benchmark portal (Gulati et al., *Science* 2020) |
 
 ### 3. 17 Diverse CytoTRACE Single-Cell Pseudotime Datasets (Panel d)
-Curated from the [CytoTRACE benchmark portal](https://cytotrace.stanford.edu/) (Gulati et al., *Science* 2020; 50/50 held-out reference vs. pseudo-bulk cells; 10 paired pseudo-bulk samples × 1,000 cells per dataset under clean and noisy $\sigma = 0.35$ regimes):
+Curated from the [CytoTRACE benchmark portal](https://cytotrace.stanford.edu/) (Gulati et al., *Science* 2020; 50/50 held-out reference vs. pseudo-bulk cells; 10 paired pseudo-bulk samples × 1,000 cells per dataset under clean and noisy σ = 0.35 regimes):
 `Bone_marrow_10x`, `Bone_marrow_smartseq2`, `Ciliated_neurons_celegans`, `GSE107122_Neural_stem_cell`, `GSE107910_Thymus`, `GSE75330_Oligodendrocyte`, `GSE75748_hESC`, `GSE86146_Germ_Cell`, `GSE92332_Intestine`, `GSE95753_Dentate_gyrus`, `GSE97391_Direct_in_vitro_neuron`, `GSE97391_Standard_in_vitro_neuron`, `Hypodermis_and_seam_celegans`, `IPSC`, `Muscle_and_mesoderm_celegans`, `Whole_intestine_smartseq2`, and `Zebrafish`.
