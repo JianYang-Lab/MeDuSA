@@ -11,6 +11,68 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// spectral_reml_batch_cpp
+Rcpp::List spectral_reml_batch_cpp(const Eigen::MatrixXd& Y_t, const Eigen::MatrixXd& X_t, const Eigen::VectorXd& lam);
+RcppExport SEXP _MeDuSA_spectral_reml_batch_cpp(SEXP Y_tSEXP, SEXP X_tSEXP, SEXP lamSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type Y_t(Y_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type X_t(X_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type lam(lamSEXP);
+    rcpp_result_gen = Rcpp::wrap(spectral_reml_batch_cpp(Y_t, X_t, lam));
+    return rcpp_result_gen;
+END_RCPP
+}
+// spectral_gls_batch_cpp
+Rcpp::List spectral_gls_batch_cpp(const Eigen::MatrixXd& Y_t, const Eigen::MatrixXd& X_t, const Eigen::MatrixXd& E_t, const Eigen::VectorXd& sg2, const Eigen::VectorXd& se2, const Eigen::VectorXd& lam);
+RcppExport SEXP _MeDuSA_spectral_gls_batch_cpp(SEXP Y_tSEXP, SEXP X_tSEXP, SEXP E_tSEXP, SEXP sg2SEXP, SEXP se2SEXP, SEXP lamSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type Y_t(Y_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type X_t(X_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type E_t(E_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type sg2(sg2SEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type se2(se2SEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type lam(lamSEXP);
+    rcpp_result_gen = Rcpp::wrap(spectral_gls_batch_cpp(Y_t, X_t, E_t, sg2, se2, lam));
+    return rcpp_result_gen;
+END_RCPP
+}
+// spectral_gp_blup_batch_cpp
+Rcpp::List spectral_gp_blup_batch_cpp(const Eigen::MatrixXd& Y_t, const Eigen::MatrixXd& X_t, const Eigen::MatrixXd& E_t, const Eigen::MatrixXd& K, const Eigen::VectorXd& sg2, const Eigen::VectorXd& se2, const Eigen::VectorXd& lam, const Eigen::VectorXd& c_w);
+RcppExport SEXP _MeDuSA_spectral_gp_blup_batch_cpp(SEXP Y_tSEXP, SEXP X_tSEXP, SEXP E_tSEXP, SEXP KSEXP, SEXP sg2SEXP, SEXP se2SEXP, SEXP lamSEXP, SEXP c_wSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type Y_t(Y_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type X_t(X_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type E_t(E_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type K(KSEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type sg2(sg2SEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type se2(se2SEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type lam(lamSEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type c_w(c_wSEXP);
+    rcpp_result_gen = Rcpp::wrap(spectral_gp_blup_batch_cpp(Y_t, X_t, E_t, K, sg2, se2, lam, c_w));
+    return rcpp_result_gen;
+END_RCPP
+}
+// spectral_var_explain_cpp
+Rcpp::List spectral_var_explain_cpp(const Eigen::MatrixXd& Y_t, const Eigen::MatrixXd& X_t, const Eigen::VectorXd& lam, int n_rlrt_sim, int seed);
+RcppExport SEXP _MeDuSA_spectral_var_explain_cpp(SEXP Y_tSEXP, SEXP X_tSEXP, SEXP lamSEXP, SEXP n_rlrt_simSEXP, SEXP seedSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type Y_t(Y_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::MatrixXd& >::type X_t(X_tSEXP);
+    Rcpp::traits::input_parameter< const Eigen::VectorXd& >::type lam(lamSEXP);
+    Rcpp::traits::input_parameter< int >::type n_rlrt_sim(n_rlrt_simSEXP);
+    Rcpp::traits::input_parameter< int >::type seed(seedSEXP);
+    rcpp_result_gen = Rcpp::wrap(spectral_var_explain_cpp(Y_t, X_t, lam, n_rlrt_sim, seed));
+    return rcpp_result_gen;
+END_RCPP
+}
 // reml
 std::vector<Eigen::MatrixXd> reml(Eigen::VectorXd start, Eigen::MatrixXd& X, Eigen::VectorXd& y, std::vector<Eigen::MatrixXd>& Z, int maxiter, Eigen::MatrixXd& S);
 RcppExport SEXP _MeDuSA_reml(SEXP startSEXP, SEXP XSEXP, SEXP ySEXP, SEXP ZSEXP, SEXP maxiterSEXP, SEXP SSEXP) {
@@ -29,6 +91,10 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_MeDuSA_spectral_reml_batch_cpp", (DL_FUNC) &_MeDuSA_spectral_reml_batch_cpp, 3},
+    {"_MeDuSA_spectral_gls_batch_cpp", (DL_FUNC) &_MeDuSA_spectral_gls_batch_cpp, 6},
+    {"_MeDuSA_spectral_gp_blup_batch_cpp", (DL_FUNC) &_MeDuSA_spectral_gp_blup_batch_cpp, 8},
+    {"_MeDuSA_spectral_var_explain_cpp", (DL_FUNC) &_MeDuSA_spectral_var_explain_cpp, 5},
     {"_MeDuSA_reml", (DL_FUNC) &_MeDuSA_reml, 6},
     {NULL, NULL, 0}
 };
