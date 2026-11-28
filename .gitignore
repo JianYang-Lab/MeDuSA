@@ -1,0 +1,20 @@
+*.o
+*.so
+*.dll
+*.rds
+*.RData
+.Rhistory
+.Rproj.user
+.DS_Store
+src/*.o
+src/*.so
+src/*.dll
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+python/build/
+python/dist/
+._*
