@@ -140,7 +140,15 @@ See the [Python / Scanpy Tutorial](https://jianyang-lab.github.io/MeDuSA/documen
 
 ![MeDuSA v2.0 Benchmark](docs/Benchmark_v2.png)
 
-*Head-to-head single-cell pseudotime deconvolution benchmark (50-bin trajectories) comparing **MeDuSA v2.0** (`model = "gp_map"`) against MeDuSA v1.0, InstaPrism (fast BayesPrism), CIBERSORT (ν-SVR), and MuSiC across (**a**) 4 real paired bulk + scRNA-seq datasets, (**b**) 2 multi-donor real bulk leave-one-donor-out CV datasets, (**c**) 4 cross-platform 10x Chromium ↔ Smart-seq2 transfers, (**d**) 17 CytoTRACE trajectories (50/50 held-out reference cells, clean and noisy σ = 0.35), and (**e**) mean accuracy versus total single-core runtime across all 42 paired/transfer/simulation tasks (Suites 1, 3, 4, and 5). Error bars in **a–c** denote 95% cluster bootstrap confidence intervals (B = 2,000; see the [Benchmark Tutorial](https://jianyang-lab.github.io/MeDuSA/documentation/06_Benchmark.html)).*
+Head-to-head benchmark (50-bin trajectories) comparing **MeDuSA v2.0** (`model = "gp_map"`) against MeDuSA v1.0, InstaPrism, CIBERSORT (ν-SVR), and MuSiC:
+
+- **a**: 4 real paired bulk + scRNA-seq datasets
+- **b**: 2 multi-donor leave-one-donor-out CV datasets
+- **c**: 4 cross-platform 10x Chromium ↔ Smart-seq2 transfers
+- **d**: 17 CytoTRACE trajectories (50/50 held-out cells; clean and noisy σ = 0.35)
+- **e**: Mean accuracy vs. total single-core runtime across all 42 tasks
+
+Error bars in **a–c** show 95% cluster bootstrap CIs (B = 2,000). See the [Benchmark Tutorial](https://jianyang-lab.github.io/MeDuSA/documentation/06_Benchmark.html) for full results.
 
 <details>
 <summary><strong>Benchmark Datasets (Panels a–d)</strong></summary>
