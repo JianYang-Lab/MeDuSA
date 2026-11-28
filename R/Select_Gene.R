@@ -1,250 +1,578 @@
-##########################################################################################################################################################################################################################################################################################
-##README: Functions for selecting marker genes
-##########################################################################################################################################################################################################################################################################################
-### MeduSA provides two methods to select marker genes over the given cell-state trajectory.
-### ----------------------------------------------------------------------------------------------------------------------
-### The first one is the Wilcoxon test: 
-### MeduSA first divides the cells in the trajectory into a specified number of bins (by default, 10 bins are used). 
-### For each bin, MeduSA applies the Wilcoxon-test implemented in the Seurat::FindMarkers function.
-### The Wilcoxon test is used to compare gene expression levels between two groups of cells and determine whether the difference in expression is statistically significant. 
-### In this case, the two groups of cells are the cells in the current bin being tested and all the other cells in the trajectory. 
-### The Wilcoxon test is performed for each gene, and genes with significant differential expression are identified as marker genes for that particular bin.
-### By applying the Wilcoxon test to each bin along the cell-state trajectory, MeduSA can identify marker genes that are specific to each stage of the trajectory.
-### ----------------------------------------------------------------------------------------------------------------------
-### The second one is the gam-wald test: 
-### MeduSA associates genes along the cell-state trajectory using the generalized additive model (gam). 
-### Only genes with a false discovery rate (FDR) adjusted p-value less than 0.01 are considered. 
-### These significant genes are then ranked based on their association strength, which allows for the identification of the most relevant genes that are associated with the cell-state trajectory.
-### To prevent certain cell states from being overrepresented, MeduSA divides the cell-state trajectory into a specified number of intervals (by default, 10 intervals are used). 
-### Each gene is then assigned to the interval in which it has the highest mean expression. 
-### For each interval, a set of top informative genes is selected as signature genes.
-### ----------------------------------------------------------------------------------------------------------------------
-### Once the gene selection process is complete, MeduSA then checks the representativeness of the selected genes for each cell-state bin. 
-### This is done to ensure that the selected genes are indeed informative for the cell states they were selected for and are not biased towards a particular subset of cells. 
-### ----------------------------------------------------------------------------------------------------------------------
+################################################################################
+## Marker Gene Selection for MeDuSA v2.0
+################################################################################
 
-#' @keywords internal
-#' Select marker genes to cover the cell trajectory
-MeDuSA_marker <- function(sce,bulk,geneNumber,nbins,family,k,ncpu,method){
-
-  #1)---divides cells to cell-state bins
-  cellStateBin = Partition_cell_trajectory(sce$cell_trajectory, nbins)
-  Idents(sce) = cellStateBin
-  
-  #2)---Select common gene expressed in both scRNA-seq and bulk RNA-seq data
-  commonGene = rownames(sce)[rownames(sce) %in% rownames(bulk)]
-
-  #2.a)---Select marker genes (method-1: using Wilcox test)
-  if(method=='wilcox'){
-    mk_list = MK_wilcox(sce[commonGene,],cellStateBin,ncpu=ncpu,geneNumber=geneNumber)
+#' Partition a 1D cell trajectory into cell-state bins
+#' @param XY Numeric vector of trajectory / pseudotime values.
+#' @param nbins Integer number of bins.
+#' @return Character vector of bin labels (\code{"bin1"}, ..., \code{"binK"}).
+#' @export
+Partition_cell_trajectory <- function(XY, nbins) {
+  XY <- as.numeric(XY)
+  nbins <- max(1L, as.integer(nbins))
+  if (nbins == 1L || length(unique(XY)) <= 1L) {
+    return(rep("bin1", length(XY)))
   }
-
-  #2.b)---Select marker genes (method-2: using Gam-Wald test)
-  if (method=='gam'){
-    mk_list = MK_gam(sce[commonGene,],cellStateBin,ncpu=ncpu,family=family,k=k, geneNumber=geneNumber)
-  }
-
-  if (method=='tradeSeq'){
-    mk_list = MK_tradeSeq(sce[commonGene,],cellStateBin,family=family,k=k, geneNumber=geneNumber)
-  }
-
-  #3)---Along the cell trajectory, check the coverage of marker genes
-  markerGene = MK_balance(sce,bulk,mk_list)
-
-  return(markerGene)
+  cellLocation <- cut(XY, breaks = nbins, labels = FALSE, include.lowest = TRUE)
+  paste0("bin", cellLocation)
 }
 
+#' Align user-supplied coordinate matrix safely to focal cells
 #' @keywords internal
-#' Along the cell trajectory, partition cells into cell state bins.
-Partition_cell_trajectory <- function(XY,nbins){
-  cellLocation = cut(XY, nbins, labels = FALSE, include.lowest = TRUE)
-  cellLocation = paste0('bin',cellLocation)
-  return(cellLocation)
+.align_focal_coords <- function(coords, sce, focal_cells) {
+  cm <- as.matrix(coords)
+  if (!is.numeric(cm)) stop("'coords' must be a numeric matrix.")
+  if (any(!is.finite(cm))) stop("'coords' contains non-finite values.")
+  n_focal <- length(focal_cells)
+  if (!is.null(rownames(cm))) {
+    if (any(duplicated(rownames(cm)))) stop("'coords' contains duplicate rownames.")
+    if (!all(focal_cells %in% rownames(cm))) {
+      stop("Named 'coords' is missing focal cell IDs (refusing unsafe positional fallback).")
+    }
+    return(cm[focal_cells, , drop = FALSE])
+  }
+  if (nrow(cm) == n_focal) {
+    rownames(cm) <- focal_cells
+    return(cm)
+  }
+  if (nrow(cm) == ncol(sce)) {
+    idx <- match(focal_cells, colnames(sce))
+    cm <- cm[idx, , drop = FALSE]
+    rownames(cm) <- focal_cells
+    return(cm)
+  }
+  stop("'coords' row count must match focal cells or total cells in 'sce'.")
 }
 
+.resolve_ncpu <- function(ncpu, upper = Inf) {
+  dc <- suppressWarnings(parallel::detectCores(logical = FALSE))
+  if (is.na(dc) || !is.finite(dc) || dc < 1L) dc <- 1L
+  req <- suppressWarnings(as.integer(ncpu))
+  if (length(req) != 1L || is.na(req) || req < 1L) req <- 1L
+  max(1L, min(req, as.integer(dc), as.integer(upper)))
+}
+
+#' Select trajectory- or manifold-informative marker genes
+#'
+#' @param sce A \code{Seurat} object containing the focal cell type.
+#' @param bulk Bulk RNA-seq matrix (genes x samples).
+#' @param geneNumber Target number of marker genes (default 200).
+#' @param nbins Number of bins/partitions along the trajectory or manifold (default 10).
+#' @param family Distribution family for GAM / tradeSeq (default \code{"gaussian"}).
+#' @param k Basis dimension / spline knots for spline / GAM / tradeSeq (default 10).
+#' @param ncpu Number of CPU cores (default 1).
+#' @param method Gene selection method: \code{"wilcox"}, \code{"gam"} (penalized
+#'   \code{mgcv::gam} smooth-term test with BH FDR), \code{"spline"} (fast fixed
+#'   natural cubic spline F-test with BH FDR), or \code{"tradeSeq"}.
+#' @param assay Assay name in \code{sce} (default NULL prefers \code{"RNA"} when it contains counts, otherwise \code{DefaultAssay(sce)}).
+#' @param layer Expression layer supplying raw counts for marker selection (default \code{"counts"}).
+#' @param coords Optional multi-dimensional coordinate matrix (cells x d).
+#' @param stateCol Optional metadata column of pre-defined cell states.
+#' @param seed Random seed for coordinate clustering (locally scoped).
+#' @return Character vector of selected marker genes.
+#' @export
+MeDuSA_marker <- function(sce, bulk, geneNumber = 200, nbins = 10, family = "gaussian",
+                          k = 10, ncpu = 1, method = "wilcox",
+                          assay = NULL, layer = "counts",
+                          coords = NULL, stateCol = NULL, seed = 42L) {
+  assay_use <- if (is.null(assay)) .resolve_count_assay(sce) else assay
+  assay_mat <- .get_expr_matrix(sce, layer = layer, assay = assay_use)
+  avail_genes <- rownames(assay_mat)
+  avail_cells <- intersect(colnames(sce), colnames(assay_mat))
+  if (length(avail_cells) < 4L) {
+    stop("Fewer than 4 focal cells available in the selected assay/layer.")
+  }
+
+  # Resolve 1D trajectory independently of stateCol (supports stateCol + 1-col coords)
+  resolved_traj <- NULL
+  coords_mat <- NULL
+  if (!is.null(coords)) {
+    coords_mat <- .align_focal_coords(coords, sce, avail_cells)
+    if (ncol(coords_mat) == 1L) {
+      resolved_traj <- as.numeric(coords_mat[, 1])
+    }
+  } else if ("cell_trajectory" %in% colnames(sce@meta.data)) {
+    traj_col <- sce@meta.data[avail_cells, "cell_trajectory"]
+    if (is.factor(traj_col)) stop("'cell_trajectory' must be numeric, not a factor.")
+    resolved_traj <- as.numeric(traj_col)
+    if (any(!is.finite(resolved_traj))) stop("Non-finite values in 'cell_trajectory'.")
+  }
+
+  if (!is.null(stateCol)) {
+    if (!(stateCol %in% colnames(sce@meta.data))) {
+      stop(sprintf("Specified stateCol '%s' not found in sce@meta.data.", stateCol))
+    }
+    cellStateBin <- as.character(sce@meta.data[avail_cells, stateCol])
+    if (any(is.na(cellStateBin))) stop("NA values found in 'stateCol'.")
+  } else if (!is.null(coords_mat)) {
+    if (ncol(coords_mat) == 1L) {
+      cellStateBin <- Partition_cell_trajectory(resolved_traj, nbins)
+    } else {
+      sds_c <- apply(coords_mat, 2, stats::sd)
+      keep_ax <- is.finite(sds_c) & (sds_c > 1e-12)
+      if (!any(keep_ax)) stop("All coordinate axes have zero variance.")
+      cm_sc <- scale(coords_mat[, keep_ax, drop = FALSE])
+      n_uniq <- nrow(unique(cm_sc))
+      n_cl <- min(as.integer(nbins), max(2L, floor(length(avail_cells) / 10L)), n_uniq)
+      if (n_cl < 2L) stop("Too few distinct spatial coordinates for marker clustering.")
+      has_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+      if (has_seed) old_seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+      on.exit({
+        if (has_seed) assign(".Random.seed", old_seed, envir = .GlobalEnv)
+        else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)) rm(".Random.seed", envir = .GlobalEnv)
+      }, add = TRUE)
+      set.seed(seed)
+      km <- stats::kmeans(cm_sc, centers = n_cl, iter.max = 50, nstart = 5)
+      cellStateBin <- paste0("bin", km$cluster)
+    }
+  } else {
+    check_metadata(sce@meta.data, "cell_trajectory")
+    cellStateBin <- Partition_cell_trajectory(resolved_traj, nbins)
+  }
+
+  commonGene <- intersect(avail_genes, rownames(bulk))
+  if (length(commonGene) == 0L) {
+    stop("No common genes found between selected assay in 'sce' and 'bulk'.")
+  }
+
+  method <- match.arg(method, choices = c("wilcox", "gam", "spline", "tradeSeq"))
+  merged_bins <- cellStateBin
+
+  if (method == "wilcox") {
+    w_res <- MK_wilcox(sce, commonGene = commonGene, cellStateBin = cellStateBin,
+                       ncpu = ncpu, geneNumber = geneNumber, assay = assay_use,
+                       layer = layer, cells = avail_cells, traj = resolved_traj)
+    mk_list <- w_res$mk
+    merged_bins <- w_res$cellStateBin
+  } else if (method %in% c("gam", "spline")) {
+    if (is.null(resolved_traj)) {
+      warning(sprintf("'%s' marker selection requires a 1D trajectory; falling back to 'wilcox'.", method))
+      w_res <- MK_wilcox(sce, commonGene = commonGene, cellStateBin = cellStateBin,
+                         ncpu = ncpu, geneNumber = geneNumber, assay = assay_use,
+                         layer = layer, cells = avail_cells, traj = NULL)
+      mk_list <- w_res$mk
+      merged_bins <- w_res$cellStateBin
+    } else {
+      mk_list <- MK_gam(sce, commonGene = commonGene, cellStateBin = cellStateBin,
+                        ncpu = ncpu, family = family, k = k, geneNumber = geneNumber,
+                        assay = assay_use, layer = layer, cells = avail_cells,
+                        traj = resolved_traj, force_spline = (method == "spline"))
+    }
+  } else {
+    if (is.null(resolved_traj)) {
+      stop("'tradeSeq' marker selection requires a 1D trajectory.")
+    }
+    mk_list <- MK_tradeSeq(sce, commonGene = commonGene, cellStateBin = cellStateBin,
+                           family = family, k = k, geneNumber = geneNumber,
+                           assay = assay_use, layer = layer, cells = avail_cells,
+                           traj = resolved_traj)
+  }
+
+  MK_balance(sce, bulk, mk_list, cellStateBin = merged_bins,
+             assay = assay_use, layer = layer, cells = avail_cells)
+}
+
+#' Wilcoxon rank-sum marker selection
 #' @keywords internal
-#' Select marker genes using wilcox
-MK_wilcox <- function(sce,cellStateBin,ncpu,geneNumber){
+MK_wilcox <- function(sce, commonGene, cellStateBin, ncpu = 1, geneNumber = 200,
+                      assay = NULL, layer = "counts", cells = NULL, traj = NULL) {
+  assay <- if (is.null(assay)) .resolve_count_assay(sce) else assay
+  if (is.null(cells)) cells <- colnames(sce)
+  cellStateBin <- as.character(cellStateBin)
 
-  ### To get a robust result, we agrregate the cell-state bins with cell number <= 20
-  smallBin = names(which(table(cellStateBin) <= 20))
-  stateBin = aggregate(sce$cell_trajectory,by=list(cellStateBin),FUN=median)
-  binName = stateBin[,1];stateBin = stateBin[,-1]
-  names(stateBin) = binName
-  for(bin in smallBin){
-    mergeBin = names(which.min(abs(stateBin[bin] - stateBin[!names(stateBin) %in% smallBin])))
-    cellStateBin[which(cellStateBin==bin)] = mergeBin
+  # Merge tiny bins (<= 20 cells) with nearest large bin if 1D trajectory available
+  tab <- table(cellStateBin)
+  smallBin <- names(which(tab <= 20))
+  largeBin <- names(which(tab > 20))
+  if (length(smallBin) > 0L && length(largeBin) >= 2L && !is.null(traj) && length(traj) == length(cellStateBin)) {
+    st <- stats::aggregate(traj, by = list(cellStateBin), FUN = stats::median)
+    sv <- stats::setNames(st[, 2], st[, 1])
+    for (bin in smallBin) {
+      mergeBin <- largeBin[which.min(abs(sv[largeBin] - sv[[bin]]))]
+      cellStateBin[cellStateBin == bin] <- mergeBin
+    }
   }
-  Idents(sce) = cellStateBin
-  # print(table(Idents(sce)))
 
-  ### Register CPU cores
-  ncpu = min(ncpu,parallel::detectCores())
-  message('\n',paste0(paste0('Select genes using Wilcoxon test with ',ncpu)),' cores.')
-  cl = parallel::makeCluster(ncpu)
-
-  ### Register environment
-  GeneNumberBin = round(geneNumber/length(unique(cellStateBin)))
-  parallel::clusterExport(cl=cl, varlist=c("sce","cellStateBin","GeneNumberBin"), envir=environment())
-  doSNOW::registerDoSNOW(cl)
-
-  ### Show the process
-  binName = names(which(table(cellStateBin)>3))
-  binNum = length(binName)
-  pb = utils::txtProgressBar(min = 1, max = binNum, style = 3)
-  progress = function(n) setTxtProgressBar(pb, n)
-  opts = list(progress = progress)
-  `%dopar2%` = foreach::`%dopar%`
-
-  ### Select genes (Wilcox Test)
-  mk = foreach::foreach(BinId = 1:binNum, .options.snow = opts) %dopar2% {
-    mk_focal = Seurat::FindMarkers(sce,ident.1 = binName[BinId],verbose = F,only.pos = T,
-                                   slot = "data",assay = sce@active.assay,logfc.threshold = 0.3)
-    mk_focal = mk_focal[mk_focal$p_val_adj < 0.01,]
-
-    ## Order the gene with p_val=0 using fold changes
-    index_p0 = which(mk_focal$p_val == 0)
-    index_p0 = index_p0[order(mk_focal[index_p0, 'avg_log2FC'], decreasing = TRUE)]
-    index = setdiff(seq_len(nrow(mk_focal)), index_p0)
-    index = c(index_p0, index)
-    mk_focal = mk_focal[index,]
-    return(mk_focal)
+  binName <- names(which(table(cellStateBin) > 3))
+  binNum <- length(binName)
+  if (binNum < 2L) {
+    stop("Fewer than 2 valid cell-state bins (>3 cells) for marker selection.")
   }
-  parallel::stopCluster(cl)
-  names(mk) = binName
+  GeneNumberBin <- max(1L, round(geneNumber / binNum))
 
-  ### Compute the mean expression of cell-state bin
-  expMean = Seurat::AverageExpression(sce,slot = 'data',assays = sce@active.assay)[[1]]
-  mk_filter = sapply(binName,function(bin){
-    gene = mk[[bin]]
-    gene = gene[which(colnames(expMean)[apply(expMean[rownames(gene),],1,which.max)]==bin),]
-    return(list(gene))
+  # Compute full-library log1p(CP10K) on the selected layer/assay before feature subsetting
+  if (identical(layer, "counts")) {
+    log_mat <- .get_lognorm_matrix(sce, assay = assay, features = commonGene, cells = cells)
+  } else {
+    cnt_full <- .get_expr_matrix(sce, layer = layer, assay = assay, features = NULL, cells = cells,
+                                 fallback_to_counts = FALSE)
+    log_mat <- .normalize_counts_to_log1p_cp10k(cnt_full, commonGene, assay, layer)
+  }
+  log_mat_mem <- .materialize_backed_to_dgc(log_mat)
+  log_mat_sp <- if (inherits(log_mat_mem, "CsparseMatrix")) log_mat_mem else Matrix::Matrix(log_mat_mem, sparse = TRUE)
+  sce_tmp <- suppressWarnings(Seurat::CreateSeuratObject(counts = log_mat_sp))
+  if (inherits(sce_tmp[["RNA"]], "StdAssay")) {
+    so_ldata_set <- getExportedValue("SeuratObject", "LayerData<-")
+    sce_tmp[["RNA"]] <- so_ldata_set(sce_tmp[["RNA"]], layer = "data", value = log_mat_sp)
+  } else {
+    sce_tmp[["RNA"]]@data <- log_mat_sp
+  }
+  Seurat::Idents(sce_tmp) <- factor(cellStateBin)
+
+  ncpu_use <- .resolve_ncpu(ncpu, upper = binNum)
+  message(sprintf("Selecting marker genes using Wilcoxon test (%d bins, %d cores).", binNum, ncpu_use))
+
+  find_one_bin <- function(focalBin) {
+    mk_tab <- tryCatch(
+      suppressWarnings(Seurat::FindMarkers(
+        sce_tmp, ident.1 = focalBin, only.pos = TRUE,
+        min.pct = 0.1, logfc.threshold = 0.25,
+        mean.fxn = function(x) log2(1 + Matrix::rowMeans(expm1(x))),
+        verbose = FALSE
+      )),
+      error = function(e) {
+        if (grepl("No features pass", conditionMessage(e), ignore.case = TRUE)) return(NULL)
+        stop(sprintf("FindMarkers failed for bin '%s': %s", focalBin, conditionMessage(e)))
+      }
+    )
+    if (is.null(mk_tab) || nrow(mk_tab) == 0L) return(character(0))
+    mk_tab <- mk_tab[!is.na(mk_tab$p_val_adj) & mk_tab$p_val_adj < 0.01, , drop = FALSE]
+    if (nrow(mk_tab) == 0L) return(character(0))
+    lfc_col <- intersect(c("avg_log2FC", "avg_logFC"), colnames(mk_tab))[1]
+    if (!is.na(lfc_col)) {
+      mk_tab <- mk_tab[order(mk_tab[[lfc_col]], decreasing = TRUE), , drop = FALSE]
+    }
+    rownames(mk_tab)
+  }
+
+  if (ncpu_use > 1L && .Platform$OS.type == "unix") {
+    mk_all <- parallel::mclapply(binName, find_one_bin, mc.cores = ncpu_use)
+  } else {
+    mk_all <- lapply(binName, find_one_bin)
+  }
+  names(mk_all) <- binName
+
+  all_cand <- unique(unlist(mk_all))
+  if (length(all_cand) == 0L) {
+    stop("No significant marker genes found (p_val_adj < 0.01). Try providing 'markerGene' manually.")
+  }
+
+  expMean <- .fast_group_means(log_mat[all_cand, , drop = FALSE], cellStateBin, group_order = binName)
+  maxBin_idx <- max.col(expMean, ties.method = "first")
+  peak_bin <- stats::setNames(colnames(expMean)[maxBin_idx], rownames(expMean))
+
+  mk_out <- lapply(binName, function(focalBin) {
+    cand <- mk_all[[focalBin]]
+    if (length(cand) == 0L) return(character(0))
+    peak_specific <- cand[peak_bin[cand] == focalBin]
+    if (length(peak_specific) >= GeneNumberBin) {
+      utils::head(peak_specific, GeneNumberBin)
+    } else if (length(peak_specific) > 0L) {
+      extras <- setdiff(cand, peak_specific)
+      utils::head(c(peak_specific, extras), GeneNumberBin)
+    } else {
+      utils::head(cand, GeneNumberBin)
+    }
   })
+  names(mk_out) <- binName
+  list(mk = mk_out, cellStateBin = cellStateBin)
+}
 
-  ### Select top genes
-  if(min(sapply(mk_filter,nrow)) <= 5){
-    warning(paste0(paste0('The number of signature genes in ',
-              paste(names(which(sapply(mk_filter,nrow)<5)),collapse =', ')),' is smaller than 5!'))
-    mk = sapply(mk_filter,function(gene){list(rownames(gene)[1:GeneNumberBin])})
-  }else{
-    mk = sapply(mk,function(gene){list(rownames(gene)[1:GeneNumberBin])})
+#' Spline / GAM marker selection
+#' @keywords internal
+MK_gam <- function(sce, commonGene, cellStateBin, ncpu = 1, family = "gaussian",
+                   k = 10, geneNumber = 200, assay = NULL, layer = "counts",
+                   cells = NULL, traj = NULL, force_spline = FALSE) {
+  assay <- if (is.null(assay)) .resolve_count_assay(sce) else assay
+  if (is.null(cells)) cells <- colnames(sce)
+  # Extract full count layer once for accurate full-library totals (exposure offset / CP10K)
+  cnt_full <- .get_expr_matrix(sce, layer = layer, assay = assay, features = NULL, cells = cells)
+  cnt_mat <- cnt_full[commonGene, , drop = FALSE]
+  det_rate <- .row_nonzero_counts(cnt_mat) / ncol(cnt_mat)
+  eligibleGene <- rownames(cnt_mat)[det_rate > 0.1]
+  if (length(eligibleGene) < 10L) {
+    eligibleGene <- rownames(cnt_mat)[det_rate > 0.02]
+  }
+  if (length(eligibleGene) == 0L) {
+    stop("No eligible expressed marker genes found.")
   }
 
-  return(mk)
-}
-
-
-#' @keywords internal
-#' Select marker genes using gam
-MK_gam <- function(sce,cellStateBin,ncpu,family,k,geneNumber){
-
-  ### Register CPU cores
-  ncpu = min(ncpu,parallel::detectCores())
-  message('\n',paste0(paste0('Select genes using Gam-Wald test with ',ncpu)),' cores.')
-  cl = parallel::makeCluster(ncpu)
-
-  ### Register environment
-  eligibleGene = names(which((Matrix::rowSums(sign(sce@assays$RNA@counts)) / ncol(sce)) > 0.1))
-  sce = sce[eligibleGene,]
-  exprsData = GetAssayData(object = sce, slot = "data",assay = sce@active.assay)
-  space = sce$cell_trajectory
-  parallel::clusterExport(cl=cl, varlist=c("exprsData","space","k"),envir=environment())
-  doSNOW::registerDoSNOW(cl)
-
-  ### Show the process
-  pb = utils::txtProgressBar(min = 1, max = nrow(exprsData), style = 3)
-  progress = function(n) setTxtProgressBar(pb, n)
-  opts = list(progress = progress)
-  `%dopar2%` = foreach::`%dopar%`
-
-  ### Compute gene association strength (gam-wald Test)
-  geneId = NULL
-  Chi = foreach::foreach(geneId = 1:nrow(exprsData), .options.snow = opts) %dopar2% {
-    gam_mod = mgcv::gam(exprsData[geneId,] ~ 1+s(space,k=k,bs='cr',fx=FALSE),
-                        family = family,method='GCV.Cp')
-    mgcv::anova.gam(gam_mod)$chi.sq
+  space <- if (!is.null(traj)) as.numeric(traj) else as.numeric(sce@meta.data[cells, "cell_trajectory"])
+  n_cells <- length(space)
+  n_uniq_t <- length(unique(space))
+  if (n_uniq_t < 3L) {
+    stop("At least 3 distinct trajectory values are required for spline/GAM marker selection.")
   }
-  parallel::stopCluster(cl)
-  Chi  = unlist(Chi)
 
-  ### Compute FDR p-values
-  P_adj = p.adjust(pchisq(Chi,df=1,lower.tail = F))
-  names(P_adj) = names(Chi) = rownames(sce)
+  if (isTRUE(force_spline)) {
+    # Fast fixed natural cubic spline F-test (bounded gene blocks avoid huge dense allocations)
+    exprsData <- if (identical(layer, "counts")) {
+      .get_lognorm_matrix(sce, assay = assay, features = eligibleGene, cells = cells)
+    } else {
+      .normalize_counts_to_log1p_cp10k(cnt_full, eligibleGene, assay, layer)
+    }
+    max_df <- min(as.integer(k) - 1L, n_uniq_t - 1L, n_cells - 2L)
+    if (max_df >= 2L) {
+      n_int <- max_df - 1L
+      int_knots <- if (n_int > 0L) {
+        qs <- unique(stats::quantile(space, probs = seq_len(n_int) / (n_int + 1L), names = FALSE))
+        qs <- qs[qs > min(space) & qs < max(space)]
+        if (length(qs) < n_int) {
+          u_int <- sort(unique(space))
+          u_int <- u_int[u_int > min(space) & u_int < max(space)]
+          if (length(u_int) <= n_int) {
+            qs <- u_int
+          } else {
+            idx_k <- unique(round(seq(1, length(u_int), length.out = n_int + 2L)[-c(1L, n_int + 2L)]))
+            qs <- u_int[idx_k]
+          }
+        }
+        qs
+      } else {
+        numeric(0)
+      }
+      B <- cbind(1.0, splines::ns(space, knots = int_knots, Boundary.knots = range(space)))
+    } else {
+      B <- cbind(1.0, space - mean(space))
+    }
+    qrB <- qr(B, tol = 1e-10)
+    r_eff <- qrB$rank
+    if (r_eff <= 1L || n_cells <= r_eff) {
+      stop("Insufficient trajectory variation or cell count for spline F-test.")
+    }
+    Q <- qr.Q(qrB)[, seq_len(r_eff), drop = FALSE]
+    df1 <- r_eff - 1L
+    df2 <- n_cells - r_eff
 
-  ### Compute the mean expression of cell-state bin
-  expMean = Seurat::AverageExpression(sce,slot = 'counts',assays = 'RNA')[[1]]
-  maxBin = colnames(expMean)[apply(expMean,1,which.max)]
-  maxValue = apply(expMean,1,max)
-  Info = data.frame('bin' = maxBin,'chi' = Chi,'p_val_adj' = P_adj,'avg_exp'=maxValue)
-  Info = Info[Info$p_val_adj < 0.01,]
+    n_g <- length(eligibleGene)
+    F_stat <- numeric(n_g)
+    pvals <- numeric(n_g)
+    chunk_size <- 512L
+    for (st in seq.int(1L, n_g, by = chunk_size)) {
+      en <- min(n_g, st + chunk_size - 1L)
+      Y_blk <- as.matrix(exprsData[st:en, , drop = FALSE])
+      Y_c <- Y_blk - rowMeans(Y_blk)
+      tss <- rowSums(Y_c^2)
+      YQ <- Y_blk %*% Q
+      resid_blk <- Y_blk - tcrossprod(YQ, Q)
+      rss <- rowSums(resid_blk^2)
+      ess <- pmax(tss - rss, 0.0)
+      rss_ok <- (tss > 1e-12) & (rss > 1e-14 * tss)
+      f_blk <- ifelse(rss_ok, (ess / df1) / (rss / df2), ifelse(tss > 1e-12 & ess > 0, Inf, 0.0))
+      p_blk <- ifelse(is.finite(f_blk), stats::pf(f_blk, df1 = df1, df2 = df2, lower.tail = FALSE), 0.0)
+      F_stat[st:en] <- f_blk
+      pvals[st:en] <- p_blk
+    }
+    res_mat <- cbind(stat = F_stat, pval = pvals)
+    rownames(res_mat) <- eligibleGene
+  } else {
+    # Penalized mgcv::gam path: build a fresh family per fit attempt (prevents shared mutable nb() theta state)
+    make_gam_family <- function() {
+      if (inherits(family, "family")) {
+        if (inherits(family, "extended.family") && grepl("negative binomial", tolower(family$family))) {
+          th_init <- tryCatch(family$getTheta(), error = function(e) NULL)
+          if (!is.null(th_init) && isTRUE(family$fixed)) {
+            return(mgcv::nb(theta = th_init, link = family$link))
+          }
+          return(mgcv::nb(link = family$link))
+        }
+        return(family)
+      }
+      if (is.character(family) && length(family) == 1L) {
+        f_trim <- trimws(family)
+        if (tolower(f_trim) %in% c("nb", "nb()", "negbin", "negbin()")) return(mgcv::nb())
+        if (grepl("\\(", f_trim)) {
+          env_f <- new.env(parent = asNamespace("stats"))
+          env_f$nb <- mgcv::nb
+          return(eval(parse(text = f_trim), envir = env_f))
+        }
+        return(get(f_trim, envir = asNamespace("stats"), mode = "function")())
+      }
+      if (is.function(family)) return(family())
+      family
+    }
+    fam_probe <- make_gam_family()
+    fam_name <- if (inherits(fam_probe, "family")) tolower(fam_probe$family) else tolower(as.character(fam_probe))
+    is_count_fam <- grepl("poisson|nb|negbin|negative binomial|quasipoisson", fam_name)
+    if (is_count_fam && inherits(fam_probe, "family") && !identical(tolower(fam_probe$link), "log")) {
+      stop("Count-family GAM marker selection requires a log link for the library-size exposure offset.")
+    }
+    log_offset <- NULL
+    if (is_count_fam) {
+      lib_full <- .validate_and_colsums_counts(cnt_full, assay)
+      log_offset <- log(pmax(lib_full, 1.0))
+      exprsData <- cnt_mat[eligibleGene, , drop = FALSE]
+    } else if (identical(layer, "counts")) {
+      exprsData <- .get_lognorm_matrix(sce, assay = assay, features = eligibleGene, cells = cells)
+    } else {
+      exprsData <- .normalize_counts_to_log1p_cp10k(cnt_full, eligibleGene, assay, layer)
+    }
 
-  ### Select genes for each cell state bin
-  GeneNumberBin = round(geneNumber/length(unique(cellStateBin)))
-  mk = sapply(unique(cellStateBin),function(focalBin){
-    Info_focal = Info[Info$bin==focalBin,]
-    Info_focal = Info_focal[order(Info_focal$chi,decreasing = T),]
-    mk_focal = rownames(Info_focal)[1:GeneNumberBin]
-    list(mk_focal)
+    ncpu_use <- .resolve_ncpu(ncpu, upper = length(eligibleGene))
+    k_use <- min(as.integer(k), n_uniq_t - 1L)
+    message(sprintf("Selecting marker genes using GAM test (%d genes, family='%s', %d cores).",
+                    length(eligibleGene), fam_name, ncpu_use))
+
+    fit_one_gene <- function(i) {
+      s <- mgcv::s
+      offset <- stats::offset
+      y_g <- as.numeric(as.matrix(exprsData[i, , drop = FALSE]))
+      df_g <- if (is.null(log_offset)) {
+        data.frame(y_g = y_g, space = space)
+      } else {
+        data.frame(y_g = y_g, space = space, off = log_offset)
+      }
+      form_cr <- if (is.null(log_offset)) {
+        y_g ~ 1 + s(space, k = k_use, bs = "cr", fx = FALSE)
+      } else {
+        y_g ~ 1 + s(space, k = k_use, bs = "cr", fx = FALSE) + offset(off)
+      }
+      form_ps <- if (is.null(log_offset)) {
+        y_g ~ 1 + s(space, k = k_use, bs = "ps", fx = FALSE)
+      } else {
+        y_g ~ 1 + s(space, k = k_use, bs = "ps", fx = FALSE) + offset(off)
+      }
+      gam_mod <- tryCatch(
+        mgcv::gam(form_cr, data = df_g, family = make_gam_family(), method = "GCV.Cp"),
+        error = function(e) {
+          tryCatch(
+            mgcv::gam(form_ps, data = df_g, family = make_gam_family(), method = "GCV.Cp"),
+            error = function(e2) NULL
+          )
+        }
+      )
+      if (is.null(gam_mod)) return(c(stat = NA_real_, pval = NA_real_))
+      sm <- summary(gam_mod)
+      stat_val <- if (!is.null(sm$chi.sq) && length(sm$chi.sq) >= 1L) unname(sm$chi.sq[1L]) else unname(sm$s.table[1L, 3L])
+      c(stat = stat_val, pval = unname(sm$s.pv[1L]))
+    }
+
+    if (ncpu_use > 1L && .Platform$OS.type == "unix") {
+      res_list <- parallel::mclapply(seq_len(nrow(exprsData)), fit_one_gene, mc.cores = ncpu_use)
+    } else {
+      res_list <- lapply(seq_len(nrow(exprsData)), fit_one_gene)
+    }
+    res_mat <- do.call(rbind, res_list)
+    rownames(res_mat) <- eligibleGene
+  }
+
+  P_adj <- stats::p.adjust(res_mat[, "pval"], method = "BH")
+  peak_mat <- if (identical(layer, "counts")) {
+    .get_lognorm_matrix(sce, assay = assay, features = eligibleGene, cells = cells)
+  } else {
+    .normalize_counts_to_log1p_cp10k(cnt_full, eligibleGene, assay, layer)
+  }
+  expMean <- .fast_group_means(peak_mat, cellStateBin)
+  maxBin <- colnames(expMean)[max.col(expMean, ties.method = "first")]
+  maxValue <- apply(expMean, 1, max)
+
+  Info <- data.frame(
+    bin = maxBin,
+    stat = res_mat[, "stat"],
+    p_val_adj = P_adj,
+    avg_exp = maxValue,
+    stringsAsFactors = FALSE
+  )
+  rownames(Info) <- eligibleGene
+  Info <- Info[!is.na(Info$p_val_adj) & Info$p_val_adj < 0.01, , drop = FALSE]
+
+  u_bins <- unique(cellStateBin)
+  GeneNumberBin <- max(1L, round(geneNumber / length(u_bins)))
+  mk <- lapply(u_bins, function(focalBin) {
+    Info_focal <- Info[Info$bin == focalBin, , drop = FALSE]
+    if (nrow(Info_focal) == 0L) return(character(0))
+    Info_focal <- Info_focal[order(Info_focal$stat, decreasing = TRUE), , drop = FALSE]
+    utils::head(rownames(Info_focal), GeneNumberBin)
   })
-
-  return(mk)
+  names(mk) <- u_bins
+  mk
 }
 
-
+#' tradeSeq marker selection (BH FDR, full-library offset, Seurat v5/v6)
 #' @keywords internal
-#' Select marker genes using tradeSeq
-MK_tradeSeq <- function (sce, cellStateBin, family, k, geneNumber) {
+MK_tradeSeq <- function(sce, commonGene, cellStateBin, family = "nb", k = 10,
+                        geneNumber = 200, assay = NULL, layer = "counts",
+                        cells = NULL, traj = NULL) {
+  if (!requireNamespace("tradeSeq", quietly = TRUE)) {
+    stop("Package 'tradeSeq' is required for method = 'tradeSeq'. Install via BiocManager::install('tradeSeq').")
+  }
+  assay <- if (is.null(assay)) .resolve_count_assay(sce) else assay
+  if (is.null(cells)) cells <- colnames(sce)
+  # Compute full-library offset / normalization BEFORE subsetting to commonGene
+  cnt_full <- .get_expr_matrix(sce, layer = layer, assay = assay, features = NULL, cells = cells)
+  lib_full <- .validate_and_colsums_counts(cnt_full, assay)
+  cnt_mat <- cnt_full[commonGene, , drop = FALSE]
+  eligibleGene <- rownames(cnt_mat)[(.row_nonzero_counts(cnt_mat) / ncol(cnt_mat)) > 0.1]
+  if (length(eligibleGene) == 0L) {
+    stop("No eligible expressed marker genes found for tradeSeq.")
+  }
+  fam_name <- if (inherits(family, "family")) tolower(family$family) else tolower(as.character(family))
+  is_count_fam <- grepl("poisson|nb|negbin|negative binomial|quasipoisson", fam_name)
+  lognorm_elig <- if (identical(layer, "counts")) {
+    .get_lognorm_matrix(sce, assay = assay, features = eligibleGene, cells = cells)
+  } else {
+    .normalize_counts_to_log1p_cp10k(cnt_full, eligibleGene, assay, layer)
+  }
+  if (is_count_fam) {
+    exprsData <- .materialize_backed_to_dgc(cnt_mat[eligibleGene, , drop = FALSE])
+    ts_offset <- log(pmax(lib_full, 1.0))
+  } else {
+    exprsData <- .materialize_backed_to_dgc(lognorm_elig)
+    ts_offset <- rep(0.0, length(lib_full))
+  }
+  space <- if (!is.null(traj)) as.numeric(traj) else as.numeric(sce@meta.data[cells, "cell_trajectory"])
 
-  message("\n", paste0("Select genes using tradeSeq with ", paste0(family, " distribution.")))
-  eligibleGene = names(which((Matrix::rowSums(sign(sce@assays$RNA@counts))/ncol(sce)) > 0.1))
-  sce = sce[eligibleGene, ]
-  exprsData = GetAssayData(object = sce, slot = "counts", assay = sce@active.assay)
-  space = sce$cell_trajectory
+  message(sprintf("Selecting marker genes using tradeSeq (%d genes, family='%s').",
+                  length(eligibleGene), fam_name))
+  tradeSeq_obj <- tradeSeq::fitGAM(
+    counts = exprsData, pseudotime = space,
+    cellWeights = rep(1, length(space)), nknots = k,
+    offset = ts_offset, family = family, verbose = FALSE
+  )
+  Stat <- tradeSeq::associationTest(tradeSeq_obj)
+  Chi <- Stat[, "waldStat"]
+  P_adj <- stats::p.adjust(Stat[, "pvalue"], method = "BH")
+  names(P_adj) <- names(Chi) <- rownames(Stat)
 
-  ###Run tradeSeq
-  tradeSeq_obj = tradeSeq::fitGAM(counts = exprsData, pseudotime = space, cellWeights = (space - space + 1), nknots = k, verbose = TRUE, family = family)
-  Stat = tradeSeq::associationTest(tradeSeq_obj)
+  expMean <- .fast_group_means(lognorm_elig[rownames(Stat), , drop = FALSE], cellStateBin)
+  maxBin <- colnames(expMean)[max.col(expMean, ties.method = "first")]
+  Info <- data.frame(bin = maxBin, chi = Chi, p_val_adj = P_adj, stringsAsFactors = FALSE)
+  rownames(Info) <- rownames(Stat)
+  Info <- Info[!is.na(Info$p_val_adj) & Info$p_val_adj < 0.01, , drop = FALSE]
 
-  ### Compute the mean expression of cell-state bin
-  Chi = Stat[, "waldStat"]
-  P_adj = p.adjust(Stat[, "pvalue"])
-  names(P_adj) = names(Chi) = rownames(Stat)
-  expMean = Seurat::AverageExpression(sce[rownames(Stat),], slot = "counts", assays = "RNA")[[1]]
-  maxBin = colnames(expMean)[apply(expMean, 1, which.max)]
-  maxValue = apply(expMean, 1, max)
-  Info = data.frame(bin = maxBin, chi = Chi, p_val_adj = P_adj, avg_exp = maxValue)
-  Info = Info[Info$p_val_adj < 0.01, ]
-
-
-  ### Select genes for each cell state bin
-  GeneNumberBin = round(geneNumber/length(unique(cellStateBin)))
-  mk = sapply(unique(cellStateBin), function(focalBin) {
-      Info_focal = Info[Info$bin == focalBin, ]
-      Info_focal = Info_focal[order(Info_focal$chi, decreasing = T), 
-          ]
-      mk_focal = rownames(Info_focal)[1:GeneNumberBin]
-      list(mk_focal)
+  u_bins <- unique(cellStateBin)
+  GeneNumberBin <- max(1L, round(geneNumber / length(u_bins)))
+  mk <- lapply(u_bins, function(focalBin) {
+    Info_focal <- Info[Info$bin == focalBin, , drop = FALSE]
+    if (nrow(Info_focal) == 0L) return(character(0))
+    Info_focal <- Info_focal[order(Info_focal$chi, decreasing = TRUE), , drop = FALSE]
+    utils::head(rownames(Info_focal), GeneNumberBin)
   })
-  return(mk)
+  names(mk) <- u_bins
+  mk
 }
 
+#' Balance selected markers across bins and filter extreme expression outliers
 #' @keywords internal
-#' Check gene coverage
-MK_balance <- function(sce,bulk,mk_list){
+MK_balance <- function(sce, bulk, mk, cellStateBin, assay = NULL, layer = "counts", cells = NULL) {
+  assay <- if (is.null(assay)) .resolve_count_assay(sce) else assay
+  if (is.null(cells)) cells <- colnames(sce)
+  mk_all <- unique(unlist(mk))
+  if (length(mk_all) == 0L) {
+    stop("No significant marker genes passed selection.")
+  }
 
-  ### Compute the mean maker expression of each cell state bin
-  mk = Reduce(intersect,list(unique(unlist(mk_list)),rownames(sce),rownames(bulk)))
-  expMean = Seurat::AverageExpression(sce[mk,],slot = 'counts',assays = "RNA")[[1]]
+  ref_mat <- .get_expr_matrix(sce, layer = layer, assay = assay, features = mk_all, cells = cells)
+  expMean <- .fast_group_means(ref_mat, cellStateBin)
+  ref_max <- apply(expMean, 1, max)
+  bulk_max <- apply(bulk[mk_all, , drop = FALSE], 1, max)
+  keep_g <- mk_all[ref_max <= stats::quantile(ref_max, 0.99, na.rm = TRUE) &
+                     bulk_max <= stats::quantile(bulk_max, 0.99, na.rm = TRUE)]
+  if (length(keep_g) < 10L) keep_g <- mk_all
 
-  ### Re-select genes (to ensure the balance coverage)
-  # geneNumberBin = round(min(table(apply(expMean,1,which.max)))*1)
-  geneNumberBin = round(mean(table(apply(expMean,1,which.max))))
-  MarkerGene = lapply(mk_list,function(g){na.omit(g[g %in% mk][1:geneNumberBin])})
-  MarkerGene = unique(unlist(MarkerGene))
-
-  ### Remove the over-weighted genes (> mean+ 3*sd)
-  expMean_marker = apply(expMean[MarkerGene,],1,mean)
-  MarkerGene = names(which(expMean_marker < (mean(expMean_marker) + 3*sd(expMean_marker))))
-
-  return(MarkerGene)
+  mk_clean <- lapply(mk, function(v) intersect(v, keep_g))
+  non_empty <- lengths(mk_clean) > 0L
+  if (!any(non_empty)) return(keep_g)
+  quota <- max(1L, round(mean(lengths(mk_clean[non_empty])) * 1.5))
+  unique(unlist(lapply(mk_clean, function(v) utils::head(v, quota))))
 }
