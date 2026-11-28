@@ -9,4 +9,6 @@ title: Experiments
 
 #### Code for experiments
 * [Here](https://github.com/LeonSong1995/MeDuSA_Analysis)
-  
+
+#### MeDuSA v2.0 Benchmark Tutorial
+* [Single-Cell Pseudotime Benchmark (v2.0)](06_Benchmark.html)

@@ -10,20 +10,20 @@ links:
     - title: GitHub
       icon: github
       brand: true
-      url: https://github.com/LeonSong1995/MeDuSA/
+      url: https://github.com/JianYang-Lab/MeDuSA/
   homepage:
     - title: View on GitHub
       icon: github
       brand: true
-      url: https://github.com/LeonSong1995/MeDuSA/
+      url: https://github.com/JianYang-Lab/MeDuSA/
   footer:
     - title: GitHub
       icon: github
       brand: true
-      url: https://github.com/LeonSong1995/MeDuSA/
+      url: https://github.com/JianYang-Lab/MeDuSA/
     - title: Issues
       icon: bug
-      url: https://github.com/LeonSong1995/MeDuSA/issues?state=open
+      url: https://github.com/JianYang-Lab/MeDuSA/issues?state=open
 
 
 ui:
@@ -52,7 +52,7 @@ ui:
 
 social:
   github:
-    user: LeonSong1995
+    user: JianYang-Lab
     repo: MeDuSA
   twitter:
     enabled: false

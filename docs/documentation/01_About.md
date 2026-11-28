@@ -3,47 +3,69 @@ layout: page
 title: About
 ---
 
-New version
+MeDuSA v2.0
 -------------------
-MeDuSA now also supports cell-state deconvolution for annotated cell states (cell types). Please check the [MeDuSAJ](https://github.com/LeonSong1995/MeDuSAJ). 
+**MeDuSA v2.0** builds on the same single-cell linear mixed model (LMM) concept as v1.0 by modeling individual reference cells as random effects to account for cell-to-cell heterogeneity. Instead of bin-by-bin fitting with manual LOESS smoothing, v2.0 estimates all cell states jointly with a non-negative Gaussian Process mixed model (`model = "gp_map"`, default) that learns trajectory smoothness automatically from the data. Backed by a 15–60× faster thread-safe `RcppEigen` C++ engine, v2.0 also adds branching multi-dimensional trajectory support (`coords`, `stateCol`, `distMatrix`), full Seurat v3-v6 compatibility, permutation-calibrated `MANOVA_Pro()`, and finite-sample RLRT p-values in `MeDuSA_VarExplain()`.
 
 
 Cite `MeDuSA`
 -------------------
-Song, L., Sun, X., Qi, T. et al. Mixed model-based deconvolution of cell-state abundances (MeDuSA) along a one-dimensional trajectory. Nat Comput Sci (2023). https://doi.org/10.1038/s43588-023-00487-2
+Song, L., Sun, X., Qi, T. et al. Mixed model-based deconvolution of cell-state abundances (MeDuSA) along a one-dimensional trajectory. *Nat Comput Sci* **3**, 630–643 (2023). https://doi.org/10.1038/s43588-023-00487-2
 
 
 Contact
 -------------------
-If you have any questions about MeDuSA, please feel free to leave messages on the github [issues](https://github.com/LeonSong1995/MeDuSA/issues) or contact me: songliyang@westlake.edu.cn.
+If you have any questions about MeDuSA, please open a GitHub [issue](https://github.com/JianYang-Lab/MeDuSA/issues) or contact Liyang Song (`songliyang@westlake.edu.cn`).
 
 Our group
 -------------------
 [YangLab](https://yanglab.westlake.edu.cn/)
-![Example_Pie](YangLab.png)
+![YangLab](YangLab.png)
 
 
 Parameters of `MeDuSA`
 -------------------
-- `bulk`: A matrix of bulk RNA-seq data. Each row corresponds to a specific gene, and each column corresponds to a particular sample.
-- `sce`: A `Seurat` object of the reference scRNA-seq data. Meta-data of the seurat object (sce@meta.data) needs to include two columns named as cell_type and cell_trajectory.
-- `select.ct`: A character variable of the target cell type.
-- `ncpu`: The number of CPU cores to be used.
-- `smooth`: A Boolean variable to determine whether to smooth the estimated cell-state abundance or not. The default value is TRUE.
-- `smoothMethod`: A character variable to determine the smoothing method. The default method is loess.
-- `nbins`: A numeric variable to determine the number of intervals along the cell trajectory, which is used to ensure the selected genes are uniformly scattered along the given trajectory. The default value is 10.
-- `resolution`: A numeric variable to determine the number of cell states along the cell trajectory (i.e., the resolution of the deconvolution analysis). The default value is 50.
-- `knots`: A numeric variable to specify the number of knots. The default value is 10.
-- `start`: A numeric vector for the initial value of the restricted maximum likelihood (REML). The default value is c(1e-5,1e-2).
-- `family`: A character variable to specify the distribution of GAM.
-- `maxiter`: The iteration number of REML. The default value is 1e+4.
-- `adj`: A Boolean variable to determine whether to include covariates when estimating the cell-state abundance.
-- `CAR`: A Boolean variable to determine whether to model abundance correlations among cells.
-- `phi`: A numeric vector for searching the optimal cell correlations.
-- `fixCov`: A matrix (vector) of fixed covariates in the model (i.e., covariates for estimating cell-state abundance). The default value is NULL.
-- `markerGene`: A character vector of marker genes over the cell-state trajectory. The default value is NULL. With the default, MeDuSA selects genes using the GAM-Wald or Wilcoxon rank-sum test.
-- `method`: A character variable to specify the method used in selecting marker genes (wilcox or gam). The default value is wilcox.
-- `geneNumber`: A numeric variable to determine the number of signature genes. The default value is 200.
-- `span`: A numeric variable to control the degree of smoothing for loess.
-- `neighbor`: A numeric variable to determine the number of neighboring cells used in smoothing (do not use when the smooth method is loess).
-- `fractional`: A Boolean variable to determine whether to normalize the estimated cell-state abundance to the fractional abundance (0,1).
+
+#### Core Inputs
+- `bulk`: A numeric matrix (or `data.frame`) of bulk RNA-seq expression (genes × samples). Supports both single-sample and multi-sample cohorts.
+- `sce`: A `Seurat` object (v3, v4, v5, or v6) of the reference scRNA-seq data. `sce@meta.data` must include `cell_type`, and `cell_trajectory` for 1D pseudotime mode (unless `coords` or `stateCol` is provided).
+- `select.ct`: Character scalar specifying the focal cell type in `sce$cell_type`.
+- `resolution`: Integer number of cell-state bins / metacells along the trajectory or manifold (default `50`).
+- `fixCov`: Optional numeric matrix (genes × covariates) of fixed-effect covariates (e.g., mean expression profiles of other cell types; default `NULL`).
+- `adj`: Logical; if `TRUE`, automatically includes other cell types in `sce` (or user-supplied `fixCov`) as fixed-effect covariates (default `FALSE`).
+
+#### Deconvolution Model & Correlation Structure (v2.0)
+- `model`: Deconvolution estimator: `"gp_map"` (v2.0 default; REML-calibrated non-negative two-component GP-LMM), `"gp_blup"` (linear GP posterior mean with conditional SEs), or `"lmm_gls"` (marginal FWL-GLS per cell state, matching the v1.0 formulation).
+- `kernel`: Prior covariance kernel over cell states for GP models: `"exp"` (default, exponential / Matérn-1/2), `"matern32"` (Matérn-3/2), `"rbf"` (Gaussian RBF), or `"diffusion"` (guaranteed-PSD graph diffusion kernel).
+- `ell_grid`: Numeric vector of candidate kernel lengthscales searched via profiled REML (default `c(0.06, 0.12, 0.22, 0.40)`).
+- `alpha_het_grid`: Numeric vector of candidate within-state heterogeneity ratios searched via profiled REML (default `c(0.0, 0.05, 0.25, 1.0, 4.0)`).
+- `geneWeight`: Gene heteroscedasticity weighting scheme: `"sqrt"` (default, variance-mean stabilized), `"none"`, `"mean"`, or `"sd"`.
+- `densityBalance`: Optional reference cell-density reweighting across bins (`"none"`, `"sqrt"`, `"inverse"`; default `"none"`).
+- `deshrink`: Logical; whether to apply positive-gain deshrinkage to GP estimates (default `FALSE`).
+- `CAR`: Logical; for `model = "lmm_gls"`, whether to model cell-to-cell trajectory correlation via Conditional Autoregressive (CAR) covariance with adaptive Chebyshev-Nyström Woodbury acceleration (default `FALSE`).
+- `phi`: Numeric vector of candidate CAR correlation parameters (default `seq(0.1, 0.9, by = 0.1)`).
+- `car_bw`, `car_zero_diag`: CAR bandwidth and zero-diagonal option (defaults `1.0` and `FALSE`).
+
+#### Marker Selection
+- `markerGene`: Optional character vector of signature genes. If `NULL` (default), MeDuSA calls `MeDuSA_marker()`.
+- `method`: Marker selection method when `markerGene = NULL`: `"wilcox"` (default), `"gam"` (penalized `mgcv::gam`), `"spline"` (fast natural cubic spline F-test), or `"tradeSeq"`.
+- `geneNumber`: Target number of marker genes (default `200`).
+- `nbins`: Number of trajectory intervals used to balance marker selection across cell states (default `10`).
+- `knots`: Number of basis knots for `"gam"` / `"spline"` / `"tradeSeq"` (default `10`).
+- `family`: Distribution family for `"gam"` (default `"gaussian"`; count families such as `"poisson"` or `"nb"` automatically apply full-library log exposure offsets).
+
+#### Branching / Multi-Dimensional Single-Cell Manifolds
+- `coords`: Optional numeric matrix (cells × d) of multi-dimensional single-cell coordinates (e.g., UMAP, diffusion map) for branching trajectory deconvolution.
+- `stateCol`: Optional metadata column in `sce@meta.data` specifying pre-defined discrete cell states or clusters.
+- `distMatrix`: Optional pairwise state distance matrix for graph-based deconvolution.
+- `distMetric`: Distance metric for `coords`: `"euclidean"` (default) or `"geodesic"` (kNN shortest-path distance for branching trajectories).
+
+#### Post-Processing, Seurat v5/v6 & Runtime
+- `smooth`: Logical or `NULL` (default). When `NULL`, defaults to `FALSE` for `"gp_map"` / `"gp_blup"` (smoothness is already calibrated by REML) and `TRUE` for `"lmm_gls"`.
+- `smoothMethod`, `span`, `neighbor`: Optional post-hoc smoothing method (`"loess"`, `"neighbor"`, `"kernel"`), LOESS span (`0.35`), and neighbor count (`5`).
+- `fractional`: Logical; normalize estimated cell-state abundances to fractions summing to 1 per sample (default `FALSE`).
+- `normMethod`: Non-negativity normalization rule when `fractional = TRUE`: `"truncate"` (default), `"shift_neg"`, or `"orig"`.
+- `zeroPolicy`: Behavior for all-zero / strictly negative columns under `fractional = TRUE`: `"na"` (default), `"uniform"`, or `"zero"`.
+- `assay`, `layer`: Seurat assay and layer name (default `NULL` for default assay, `layer = "counts"`). Works seamlessly with Seurat v3/v4 and Seurat v5/v6 `Assay5` (including split layers).
+- `ncpu`: Number of CPU cores for parallel execution (default `1`).
+- `verbose`: Logical; print progress messages (default `TRUE`).
